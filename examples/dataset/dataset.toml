@@ -1,0 +1,24 @@
+# Example: two OpenFOAM runs below --root, one archive each.
+[dataset]
+name = "example"
+version = "1.0.0"
+mtime_utc = "2026-01-01T00:00:00Z"
+repository = "https://github.com/<owner>/<repository>"
+
+[documents]
+run_info = "run-info.json"
+
+[scan]
+patterns = []   # e.g. ["myhost-[0-9]+"]
+allow = []      # e.g. ["/home/openfoam"], when a log of a container has this path
+
+[defaults]
+include = ["constant/**", "system/**", "log.*", "[0-9]*/U.gz", "[0-9]*/p.gz"]
+require = ["system/controlDict", "constant/polyMesh/points.gz"]
+last_line = { "log.simpleFoam" = "End" }
+
+[[archive]]
+source = "case-coarse"
+
+[[archive]]
+source = "case-fine"

@@ -1,0 +1,17 @@
+{
+  "upload_type": "dataset",
+  "title": "Title of the dataset",
+  "creators": [{ "name": "Family name, Given name", "affiliation": "", "orcid": "" }],
+  "access_right": "open",
+  "license": "cc-by-4.0",
+  "version": "1.0.0",
+  "language": "eng",
+  "keywords": ["keyword"],
+  "related_identifiers": [
+    {
+      "identifier": "https://github.com/<owner>/<repository>/tree/dataset-v1.0.0",
+      "relation": "isSupplementedBy",
+      "resource_type": "software"
+    }
+  ]
+}

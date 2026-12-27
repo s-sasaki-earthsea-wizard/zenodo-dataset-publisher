@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+dist/
+
+# A token never belongs here; the tool reads it from ~/.config/zenodo/
+*token*
+
+.DS_Store
+.session-notes

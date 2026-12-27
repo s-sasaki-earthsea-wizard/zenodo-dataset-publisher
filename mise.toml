@@ -1,0 +1,4 @@
+# Tool versions; uv installs Python itself.
+[tools]
+uv = "0.9.18"
+gitleaks = "8.30.1"
