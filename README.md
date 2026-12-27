@@ -16,7 +16,7 @@ flowchart LR
   D2 -->|after a review| U[publish: DOI]
 ```
 
-**Status (v0.1.0):** building and verifying were tried on real simulation output.
+**Status (v0.2.0):** building and verifying were tried on real simulation output.
 The upload commands are tested against a fake API and a local HTTP server, and have not been used on the Zenodo sandbox yet.
 
 ## What it takes care of
@@ -33,7 +33,7 @@ The upload commands are tested against a fake API and a local HTTP server, and h
 Python 3.11 or later. With [uv](https://docs.astral.sh/uv/), run it without installing:
 
 ```bash
-uvx --from git+https://github.com/s-sasaki-earthsea-wizard/zenodo-dataset-publisher@v0.1.0 zenodo-dataset --help
+uvx --from git+https://github.com/s-sasaki-earthsea-wizard/zenodo-dataset-publisher@v0.2.0 zenodo-dataset --help
 ```
 
 ## Token
