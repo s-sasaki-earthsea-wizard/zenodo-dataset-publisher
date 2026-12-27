@@ -82,6 +82,15 @@ def ds(tmp_path: Path) -> SimpleNamespace:
                            state=tmp_path / "out/.state/sandbox.json", tmp=tmp_path)
 
 
+def add_extra(ds: SimpleNamespace, table: str = '"COPYING.txt" = "../../solver/COPYING"') -> None:
+    """Give the dataset an extra document, which lives outside the directory of dataset.toml."""
+    write(ds.repo / "solver/COPYING", "The text of a licence.\n")
+    with ds.config.open("a") as f:
+        f.write(f"\n[documents.extra]\n{table}\n")
+    git(ds.repo, "add", ".")
+    git(ds.repo, "commit", "-qm", "extra")
+
+
 class FakeZenodo:
     """Behaves like ``requests.Session`` against the deposit API. ``fail`` holds errors to give first."""
 

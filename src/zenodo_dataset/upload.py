@@ -21,7 +21,7 @@ from typing import Any
 from urllib.parse import quote, urlsplit
 
 from . import DatasetError, __version__
-from .build import CHUNK, Log, check_sources, package_files
+from .build import CHUNK, Log, check_sources, document_names, package_files
 from .config import MAX_FILES, PROVENANCE, README, SUMS, DatasetConfig, load_metadata
 from .inspect import HashingReader
 
@@ -171,16 +171,17 @@ class Package:
         self.metadata = load_metadata(cfg)
         self.sha256 = package_files(directory)
         for name in (README, PROVENANCE):
-            if hashlib.sha256((directory / name).read_bytes()).hexdigest() != self.sha256[name]:
-                raise DatasetError(f"{name} does not match {SUMS}; build the package again")
+            self._check_digest(name)
         sums = (directory / SUMS).read_bytes()
         self.sums_sha256 = self.sha256[SUMS] = hashlib.sha256(sums).hexdigest()
         prov = json.loads((directory / PROVENANCE).read_text(encoding="utf-8"))
         self.packaging = prov["packaging"]
         self.sizes = {n: (directory / n).stat().st_size for n in self.sha256}
         recorded = {a["name"]: a for a in prov["archives"]}
-        if set(recorded) | {README, PROVENANCE, SUMS} != set(self.sha256):
-            raise DatasetError(f"{PROVENANCE} and {SUMS} do not list the same archives")
+        if set(recorded) | document_names(prov) | {SUMS} != set(self.sha256):
+            raise DatasetError(f"{PROVENANCE} and {SUMS} do not list the same files")
+        for name in sorted(document_names(prov) - {README, PROVENANCE}):
+            self._check_digest(name)
         for name, a in recorded.items():
             if a["sha256"] != self.sha256[name] or a["size"] != self.sizes[name]:
                 raise DatasetError(f"{name}: size or digest differs from {PROVENANCE}; build the package again")
@@ -192,6 +193,10 @@ class Package:
             raise DatasetError(f"{len(self.sizes)} files with {total / 1e9:.1f} GB do not fit into a record of "
                                f"{MAX_FILES} files and {cfg.quota_gb:g} GB (add quota on the draft, "
                                "then set dataset.quota_gb)")
+
+    def _check_digest(self, name: str) -> None:
+        if hashlib.sha256((self.dir / name).read_bytes()).hexdigest() != self.sha256[name]:
+            raise DatasetError(f"{name} does not match {SUMS}; build the package again")
 
     def _check_revision(self) -> None:
         rehearsal = [w for w, bad in (("uncommitted changes", self.packaging.get("uncommitted_changes") is not False),

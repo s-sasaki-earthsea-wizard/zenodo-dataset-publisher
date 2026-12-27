@@ -9,7 +9,7 @@ import tarfile
 from pathlib import Path
 
 import pytest
-from conftest import git, make_case, write
+from conftest import add_extra, git, make_case, write
 
 from zenodo_dataset import DatasetError
 from zenodo_dataset import build as bd
@@ -276,6 +276,93 @@ def test_wrong_configuration_is_refused(ds, old, new, message):
     edit(ds.config, old, new)
     with pytest.raises(DatasetError, match=message):
         run(ds, allow_dirty=True)
+
+
+def test_extra_document_is_part_of_the_package(ds):
+    add_extra(ds)
+    run(ds)
+    run(ds, out=ds.tmp / "again")
+    data = (ds.repo / "solver/COPYING").read_bytes()
+    digest = hashlib.sha256(data).hexdigest()
+    assert (ds.out / "COPYING.txt").read_bytes() == data
+    assert f"{digest}  COPYING.txt\n" in (ds.out / "SHA256SUMS").read_text()
+    assert json.loads((ds.out / "PROVENANCE.json").read_text())["documents"] == [
+        {"name": "COPYING.txt", "size": len(data), "sha256": digest}]
+    assert (ds.out / "SHA256SUMS").read_bytes() == (ds.tmp / "again/SHA256SUMS").read_bytes()
+    log = []
+    bd.verify(ds.out, log.append)
+    assert "[verify] COPYING.txt: OK" in log
+    (ds.out / "COPYING.txt").write_bytes(data[:-1] + b"x")
+    with pytest.raises(DatasetError, match="COPYING.txt: does not match"):
+        bd.verify(ds.out, lambda _: None)
+
+
+def test_a_package_without_extra_documents_does_not_mention_them(ds):
+    run(ds)
+    assert "documents" not in json.loads((ds.out / "PROVENANCE.json").read_text())
+
+
+def test_verify_notices_a_document_that_the_provenance_does_not_list(ds):
+    run(ds)
+    write(ds.out / "stray.txt", "x")
+    with (ds.out / "SHA256SUMS").open("a") as f:
+        f.write(f"{hashlib.sha256(b'x').hexdigest()}  stray.txt\n")
+    with pytest.raises(DatasetError, match="do not list the same files"):
+        bd.verify(ds.out, lambda _: None)
+
+
+@pytest.mark.parametrize("name, data", [
+    ("COPYING", b"see /Users/alice/x\n"), ("notes.gz", gzip.compress(b"see /Users/alice/x\n"))])
+def test_private_path_in_an_extra_document_stops_the_build(ds, name, data):
+    write(ds.repo / "solver" / name, data)
+    add_extra(ds, f'"x" = "../../solver/{name}"')
+    if name == "COPYING":  # add_extra wrote its own text there
+        write(ds.repo / "solver/COPYING", data)
+        git(ds.repo, "commit", "-qam", "private")
+    with pytest.raises(DatasetError, match=f"{name}: must not be published.*/Users/alice"):
+        run(ds)
+
+
+def test_the_configuration_is_scanned_when_it_is_published(ds):
+    with ds.config.open("a") as f:
+        f.write('\n[scan]\npatterns = ["host-01"]\n')
+    git(ds.repo, "commit", "-qam", "pattern")
+    run(ds)
+    add_extra(ds, '"dataset.toml" = "dataset.toml"')
+    with pytest.raises(DatasetError, match="dataset.toml: must not be published.*host-01"):
+        run(ds)
+
+
+def test_extra_document_must_exist_and_be_committed(ds):
+    add_extra(ds)
+    write(ds.repo / "solver/COPYING", "Changed.\n")
+    with pytest.raises(DatasetError, match="solver/COPYING: differs"):
+        run(ds)
+    (ds.repo / "solver/COPYING").unlink()
+    with pytest.raises(DatasetError, match="missing document: .*COPYING"):
+        run(ds)
+
+
+@pytest.mark.parametrize("table, message", [
+    ('COPYING.txt = "../../solver/COPYING"', "in quotes"),
+    ('"a/COPYING" = "../../solver/COPYING"', "cannot be used as a file name"),
+    ('".state" = "../../solver/COPYING"', "cannot be used as a file name"),
+    ('"README.md" = "../../solver/COPYING"', "more than once"),
+    ('"case-a.tar" = "../../solver/COPYING"', "more than once"),
+])
+def test_wrong_extra_documents_are_refused(ds, table, message):
+    add_extra(ds, table)
+    with pytest.raises(DatasetError, match=message):
+        cf.load(ds.config)
+
+
+def test_extra_documents_count_as_files_of_the_record(ds):
+    add_extra(ds, "\n".join(f'"f{i}" = "../../solver/COPYING"' for i in range(95)))
+    assert len(cf.load(ds.config).extra) == 95  # with 2 archives, README, PROVENANCE and SHA256SUMS: 100
+    with ds.config.open("a") as f:
+        f.write('"f95" = "../../solver/COPYING"\n')
+    with pytest.raises(DatasetError, match="101 files"):
+        cf.load(ds.config)
 
 
 def test_the_example_is_a_valid_configuration():

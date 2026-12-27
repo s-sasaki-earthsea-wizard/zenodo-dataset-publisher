@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Copyright (C) 2026 Syota Sasaki
-"""Build the package of a dataset: one archive per ``[[archive]]``, README, PROVENANCE, SHA256SUMS.
+"""Build the package of a dataset: one archive per ``[[archive]]``, the documents, PROVENANCE, SHA256SUMS.
 
 The same files, configuration and revision give the same bytes: members are sorted, their time,
 owner and mode are fixed. Every file is read once; nothing larger than ``LARGE`` is held in memory.
@@ -310,13 +310,21 @@ def _reusable(record_path: Path, archive: Path, fingerprint: str) -> ArchiveReco
 def check_documents(cfg: DatasetConfig, scanner: Scanner) -> None:
     """The documents must be readable and free of what the scanner looks for."""
     load_metadata(cfg)
+    extra = [path for _, path in cfg.extra]
     for path in cfg.documents:
         if not path.is_file():
             raise DatasetError(f"missing document: {path}")
-        # dataset.toml is not published, and its [scan] section holds the patterns themselves
-        found = scanner.find(path.read_bytes()) if path != cfg.path else set()
-        if found:
-            raise DatasetError(f"{path.name}: must not be published: {sorted(found)[:5]}")
+        # dataset.toml holds the patterns themselves in [scan]; it is published only as an extra document
+        if path == cfg.path and path not in extra:
+            continue
+        inspector = Inspector(scanner, gzipped=path.name.endswith((".gz", ".tgz")))
+        try:
+            inspector.update(path.read_bytes())
+            inspector.finish()
+        except DatasetError as e:
+            raise DatasetError(f"{path.name}: {e}") from e
+        if inspector.findings:
+            raise DatasetError(f"{path.name}: must not be published: {sorted(inspector.findings)[:5]}")
 
 
 def build(cfg: DatasetConfig, root: Path, out_dir: Path, *, only: Sequence[str] = (), resume: bool = False,
@@ -377,10 +385,14 @@ def build(cfg: DatasetConfig, root: Path, out_dir: Path, *, only: Sequence[str] 
                 f"{time.monotonic() - start:.0f} s")
         records.append(record)
 
+    extra = {name: path.read_bytes() for name, path in cfg.extra}
+    digests = {name: hashlib.sha256(data).hexdigest() for name, data in extra.items()}
     provenance = {
         "dataset": {"name": cfg.name, "version": cfg.version},
         **({"run_info": json.loads(cfg.run_info.read_text(encoding="utf-8"))} if cfg.run_info else {}),
         "archives": [asdict(r) for r in records],
+        **({"documents": [{"name": n, "size": len(d), "sha256": digests[n]} for n, d in extra.items()]}
+           if extra else {}),
         "packaging": {
             "tool": "zenodo-dataset-publisher", "tool_version": __version__,
             "repository": cfg.repository, "revision": revision, "uncommitted_changes": bool(dirty or problems),
@@ -394,8 +406,10 @@ def build(cfg: DatasetConfig, root: Path, out_dir: Path, *, only: Sequence[str] 
         raise DatasetError(f"{PROVENANCE}: must not be published: {sorted(scanner.find(prov))[:5]}")
     readme = cfg.readme.read_bytes()
     _write(out_dir / README, readme)
+    for name, data in extra.items():
+        _write(out_dir / name, data)
     _write(out_dir / PROVENANCE, prov)
-    sums = {r.name: r.sha256 for r in records}
+    sums = {r.name: r.sha256 for r in records} | digests
     sums |= {README: hashlib.sha256(readme).hexdigest(), PROVENANCE: hashlib.sha256(prov).hexdigest()}
     _write(out_dir / SUMS, "".join(f"{h}  {n}\n" for n, h in sorted(sums.items())).encode())
     log(f"[build] {sum(r.size for r in records) / 1e9:.2f} GB in {out_dir}")
@@ -427,6 +441,11 @@ def package_files(package: Path) -> dict[str, str]:
         if name not in listed:
             raise DatasetError(f"{path} does not list {name}")
     return listed
+
+
+def document_names(provenance: dict[str, Any]) -> set[str]:
+    """The files of a package that are neither archives nor ``SHA256SUMS``."""
+    return {README, PROVENANCE} | {d["name"] for d in provenance.get("documents", [])}
 
 
 def _verify_archive(path: Path, want: str) -> int:
@@ -467,9 +486,10 @@ def _verify_archive(path: Path, want: str) -> int:
 def verify(package: Path, log: Log = print) -> None:
     """Read the whole package back and compare it with its checksums."""
     listed = package_files(package)
-    archives = {a["name"] for a in json.loads((package / PROVENANCE).read_text(encoding="utf-8"))["archives"]}
-    if archives | {README, PROVENANCE} != set(listed):
-        raise DatasetError(f"{PROVENANCE} and {SUMS} do not list the same archives")
+    prov = json.loads((package / PROVENANCE).read_text(encoding="utf-8"))
+    archives = {a["name"] for a in prov["archives"]}
+    if archives | document_names(prov) != set(listed):
+        raise DatasetError(f"{PROVENANCE} and {SUMS} do not list the same files")
     for name, want in sorted(listed.items()):
         if name in archives:
             n = _verify_archive(package / name, want)
