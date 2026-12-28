@@ -6,7 +6,7 @@ import hashlib
 import json
 
 import pytest
-from conftest import FakeZenodo, git, write
+from conftest import FakeZenodo, add_extra, git, write
 
 from zenodo_dataset import DatasetError, cli
 from zenodo_dataset import build as bd
@@ -51,6 +51,24 @@ def test_draft_sends_every_file_once_and_publishes_nothing(built, server):
     server.calls.clear()
     make_draft(built, server)
     assert puts(server) == [] and len(server.deps) == 1
+
+
+def test_extra_document_is_sent_and_removed_with_the_configuration(ds, server):
+    before = ds.config.read_text()
+    add_extra(ds)
+    bd.build(cf.load(ds.config), ds.root, ds.out, log=quiet)
+    make_draft(ds, server)
+    sent = (ds.repo / "solver/COPYING").read_bytes()
+    assert server.deps[100]["files"]["COPYING.txt"]["checksum"] == hashlib.md5(sent).hexdigest()
+    assert up.status(client(server), package(ds), ds.state, quiet) == []
+    (ds.out / "COPYING.txt").write_text("changed")
+    with pytest.raises(DatasetError, match="COPYING.txt does not match"):
+        package(ds)
+    write(ds.config, before)
+    git(ds.repo, "commit", "-qam", "no extra")
+    bd.build(cf.load(ds.config), ds.root, ds.out, log=quiet)
+    make_draft(ds, server)
+    assert "COPYING.txt" not in server.deps[100]["files"]
 
 
 def test_draft_is_updated_when_the_package_changes(built, server):

@@ -1,7 +1,7 @@
 # Zenodo targets, from https://github.com/s-sasaki-earthsea-wizard/zenodo-dataset-publisher
 # Set ZENODO_DATASET, ZENODO_ROOT and ZENODO_OUT for your repository.
 
-ZENODO_VERSION ?= v0.1.0
+ZENODO_VERSION ?= v0.2.0
 ZENODO_DATASET ?= example-v1
 ZENODO_ROOT    ?= results
 ZENODO_OUT     ?= dist/zenodo/$(ZENODO_DATASET)

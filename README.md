@@ -9,14 +9,14 @@ It grew out of the scripts that published [doi:10.5281/zenodo.25245718](https://
 flowchart LR
   T[dataset.toml<br>README, metadata] --> B[build]
   R[(results)] --> B
-  B --> P[package<br>archives, README<br>PROVENANCE, SHA256SUMS]
+  B --> P[package<br>archives, documents<br>PROVENANCE, SHA256SUMS]
   P --> V[verify]
   V --> D[draft on the sandbox]
   D --> D2[draft on Zenodo]
   D2 -->|after a review| U[publish: DOI]
 ```
 
-**Status (v0.1.0):** building and verifying were tried on real simulation output.
+**Status (v0.2.0):** building and verifying were tried on real simulation output.
 The upload commands are tested against a fake API and a local HTTP server, and have not been used on the Zenodo sandbox yet.
 
 ## What it takes care of
@@ -33,7 +33,7 @@ The upload commands are tested against a fake API and a local HTTP server, and h
 Python 3.11 or later. With [uv](https://docs.astral.sh/uv/), run it without installing:
 
 ```bash
-uvx --from git+https://github.com/s-sasaki-earthsea-wizard/zenodo-dataset-publisher@v0.1.0 zenodo-dataset --help
+uvx --from git+https://github.com/s-sasaki-earthsea-wizard/zenodo-dataset-publisher@v0.2.0 zenodo-dataset --help
 ```
 
 ## Token
@@ -82,6 +82,7 @@ make zenodo-publish ZENODO_ENV=production CONFIRM=<id> SUMS_SHA256=<sha256>
 | `[dataset]` `mtime_utc` | Time of every member of the archives, e.g. the end of the last run |
 | `[dataset]` `quota_gb` | Size limit checked before an upload, 50 by default |
 | `[documents]` | Other names for the documents; `run_info` turns on `run-info.json` |
+| `[documents.extra]` | `"COPYING.txt" = "../../solver/COPYING"`: more files of the record, such as the text of a licence. The key is the name on the record, the value the path from `dataset.toml` |
 | `[scan]` `patterns`, `allow` | More regular expressions that stop a build; matches to let through |
 | `[defaults]` | Values for every archive: the keys of the next row |
 | `[[archive]]` `include`, `exclude` | Globs on the path below the source. `*` stays within a directory, `**` does not |
@@ -98,7 +99,8 @@ A symlink inside a source stops the build. A source may itself be a symlink.
 <out-dir>/
   <name>.tar ...     each holds <name>/ with the files and their SHA256SUMS
   README.md
-  PROVENANCE.json    revision, archives (files, sizes, digests), run-info.json, packaging details
+  COPYING.txt ...    the extra documents, if any
+  PROVENANCE.json    revision, archives (files, sizes, digests), extra documents, run-info.json, packaging details
   SHA256SUMS         every file above; written last, so an interrupted build is not uploaded
   .build/ .state/    notes for --resume and the id of the draft; not uploaded
 ```

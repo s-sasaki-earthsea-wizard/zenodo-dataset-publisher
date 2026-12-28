@@ -2,7 +2,7 @@
 # Copyright (C) 2026 Syota Sasaki
 """Package research datasets reproducibly and publish them on Zenodo."""
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 
 class DatasetError(RuntimeError):

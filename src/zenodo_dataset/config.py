@@ -102,6 +102,7 @@ class DatasetConfig:
     metadata: Path
     description: Path
     run_info: Path | None
+    extra: tuple[tuple[str, Path], ...]
     scan_patterns: tuple[str, ...]
     scan_allow: tuple[str, ...]
     archives: tuple[ArchiveSpec, ...]
@@ -114,7 +115,7 @@ class DatasetConfig:
     def documents(self) -> list[Path]:
         """Every tracked file that decides what the record says."""
         docs = [self.path, self.readme, self.metadata, self.description]
-        return docs + ([self.run_info] if self.run_info else [])
+        return docs + ([self.run_info] if self.run_info else []) + [path for _, path in self.extra]
 
 
 def _epoch(utc: str) -> int:
@@ -164,6 +165,15 @@ def _archive(entry: dict[str, Any], defaults: dict[str, Any], where: str) -> Arc
     return spec
 
 
+def _extra(value: Any, base: Path) -> tuple[tuple[str, Path], ...]:
+    if not isinstance(value, dict) or not all(isinstance(v, str) and v for v in value.values()):
+        raise DatasetError("[documents] extra must map file names to paths (put a name with a dot in quotes)")
+    for name in value:
+        if not NAME_RE.fullmatch(name):
+            raise DatasetError(f"[documents] extra: {name!r} cannot be used as a file name")
+    return tuple((name, base / path) for name, path in sorted(value.items()))
+
+
 def load(path: Path) -> DatasetConfig:
     """Read and check ``dataset.toml``.
 
@@ -181,7 +191,7 @@ def load(path: Path) -> DatasetConfig:
     _no_unknown(raw, {"dataset", "documents", "scan", "defaults", "archive"}, path.name)
     ds, docs, scan = raw.get("dataset", {}), raw.get("documents", {}), raw.get("scan", {})
     _no_unknown(ds, {"name", "version", "mtime_utc", "repository", "quota_gb"}, "[dataset]")
-    _no_unknown(docs, {"readme", "metadata", "description", "run_info"}, "[documents]")
+    _no_unknown(docs, {"readme", "metadata", "description", "run_info", "extra"}, "[documents]")
     _no_unknown(scan, {"patterns", "allow"}, "[scan]")
     defaults = raw.get("defaults", {})
     _no_unknown(defaults, _ARCHIVE_KEYS, "[defaults]")
@@ -192,7 +202,9 @@ def load(path: Path) -> DatasetConfig:
     if not entries:
         raise DatasetError("no [[archive]] in the configuration")
     archives = tuple(_archive(e, defaults, f"[[archive]] {i + 1}") for i, e in enumerate(entries))
-    names = [a.filename for a in archives] + [README, PROVENANCE, SUMS]
+    base = path.parent
+    extra = _extra(docs.get("extra", {}), base)
+    names = [a.filename for a in archives] + [README, PROVENANCE, SUMS] + [name for name, _ in extra]
     double = sorted({n for n in names if names.count(n) > 1})
     if double:
         raise DatasetError(f"file names used more than once: {double}")
@@ -205,14 +217,13 @@ def load(path: Path) -> DatasetConfig:
             re.compile(p.encode())
         except re.error as e:
             raise DatasetError(f"[scan] {p!r} is not a regular expression: {e}") from e
-    base = path.parent
     run_info = docs.get("run_info")
     cfg = DatasetConfig(
         path=path, name=ds["name"], version=ds["version"], mtime_utc=ds["mtime_utc"], repository=ds["repository"],
         quota_gb=float(ds.get("quota_gb", DEFAULT_QUOTA_GB)),
         readme=base / docs.get("readme", "README.md"), metadata=base / docs.get("metadata", "metadata.json"),
         description=base / docs.get("description", "description.html"),
-        run_info=base / run_info if run_info else None,
+        run_info=base / run_info if run_info else None, extra=extra,
         scan_patterns=patterns, scan_allow=allow, archives=archives)
     _epoch(cfg.mtime_utc)
     return cfg

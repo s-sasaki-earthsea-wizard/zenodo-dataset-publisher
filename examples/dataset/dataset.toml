@@ -8,6 +8,10 @@ repository = "https://github.com/<owner>/<repository>"
 [documents]
 run_info = "run-info.json"
 
+# More files of the record, copied as they are: name on the record = path from this directory
+# [documents.extra]
+# "COPYING.txt" = "../../solver/COPYING"
+
 [scan]
 patterns = []   # e.g. ["myhost-[0-9]+"]
 allow = []      # e.g. ["/home/openfoam"], when a log of a container has this path
