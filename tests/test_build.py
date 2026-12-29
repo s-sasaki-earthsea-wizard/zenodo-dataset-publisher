@@ -14,6 +14,7 @@ from conftest import add_extra, git, make_case, write
 from zenodo_dataset import DatasetError
 from zenodo_dataset import build as bd
 from zenodo_dataset import config as cf
+from zenodo_dataset.inspect import open_to_check
 
 
 def run(ds, out=None, **kw):
@@ -240,6 +241,27 @@ def test_verify_notices_one_changed_byte(ds, name):
     (ds.out / name).write_bytes(data)
     with pytest.raises((DatasetError, ValueError)):
         bd.verify(ds.out, lambda _: None)
+
+
+def test_verify_accepts_a_failing_close_but_not_a_changed_byte(ds, stale):
+    run(ds)
+    path = ds.out / "case-a.tar"
+    data = bytearray(path.read_bytes())
+    stale.names = {"case-a.tar"}
+    bd.verify(ds.out, lambda _: None)
+    assert stale.closed == 1
+    data[-1] ^= 1
+    path.write_bytes(data)
+    with pytest.raises(DatasetError, match="case-a.tar"):
+        bd.verify(ds.out, lambda _: None)
+
+
+def test_read_errors_are_not_ignored_with_the_close(tmp_path, stale):
+    write(tmp_path / "a.tar", "data")
+    stale.names = {"a.tar"}
+    with pytest.raises(OSError, match="while reading"), open_to_check(tmp_path / "a.tar"):
+        raise OSError("while reading")
+    assert stale.closed == 1
 
 
 def test_verify_checks_the_archive_and_its_members_separately(ds):

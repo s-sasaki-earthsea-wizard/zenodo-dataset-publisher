@@ -6,7 +6,9 @@ from __future__ import annotations
 
 import gzip
 import hashlib
+import io
 import json
+import os
 import subprocess
 from pathlib import Path
 from types import SimpleNamespace
@@ -150,3 +152,28 @@ class FakeZenodo:
 @pytest.fixture
 def server() -> FakeZenodo:
     return FakeZenodo()
+
+
+@pytest.fixture
+def stale(monkeypatch) -> SimpleNamespace:
+    """Give files the handle that a network share leaves behind after it reconnected.
+
+    Reading the files in ``names`` works, closing them fails; ``closed`` counts the failures.
+    """
+    result = SimpleNamespace(names=set(), closed=0)
+    real_open = Path.open
+
+    class StaleFile(io.BufferedReader):
+        def close(self):
+            if not self.closed:
+                os.close(self.fileno())
+                result.closed += 1
+            super().close()  # EBADF from the system
+
+    def open_(self, mode="r", *args, **kw):
+        if self.name in result.names and mode == "rb":
+            return StaleFile(io.FileIO(self))
+        return real_open(self, mode, *args, **kw)
+
+    monkeypatch.setattr(Path, "open", open_)
+    return result

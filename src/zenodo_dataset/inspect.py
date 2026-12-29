@@ -7,6 +7,9 @@ from __future__ import annotations
 import hashlib
 import re
 import zlib
+from collections.abc import Iterator
+from contextlib import contextmanager, suppress
+from pathlib import Path
 from typing import BinaryIO
 
 from . import DatasetError
@@ -113,6 +116,22 @@ class InspectingReader:
         data = self._fh.read(size)
         self._inspector.update(data)
         return data
+
+
+@contextmanager
+def open_to_check(path: Path) -> Iterator[BinaryIO]:
+    """Open a file for reading and ignore an error of the close.
+
+    After a network share reconnected, closing a file that was open can fail although every byte was
+    read. That error would hide the result of the ``with`` block, or the error that ended it. Use this
+    where a digest of the bytes is compared: nothing is lost when a file that was only read fails to close.
+    """
+    fh = path.open("rb")
+    try:
+        yield fh
+    finally:
+        with suppress(OSError):
+            fh.close()
 
 
 class HashingReader:
