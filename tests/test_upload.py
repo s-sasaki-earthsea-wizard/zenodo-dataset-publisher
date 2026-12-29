@@ -103,6 +103,38 @@ def test_upload_is_repeated_after_a_broken_connection(built, server):
     assert server.deps[100]["files"]["case-a.tar"]["filesize"] == (built.out / "case-a.tar").stat().st_size
 
 
+def test_failing_close_does_not_lose_the_record_of_a_sent_file(built, server, stale):
+    stale.names = {"case-a.tar"}
+    make_draft(built, server)
+    assert stale.closed == 1
+    sent = json.loads(built.state.read_text())["files"]["case-a.tar"]
+    assert sent["md5"] == server.deps[100]["files"]["case-a.tar"]["checksum"]
+    server.calls.clear()
+    make_draft(built, server)
+    assert puts(server) == []
+
+
+def test_failing_close_does_not_hide_a_broken_connection(built, server, stale):
+    make_draft(built, server)
+    server.deps[100]["files"].pop("case-a.tar")
+    stale.names = {"case-a.tar"}
+    waits = []
+    c = client(server, waits)
+    server.fail = [ConnectionError("reset")]
+    c.upload(f"{server.base}/files/100", built.out / "case-a.tar", quiet)
+    assert waits == [10] and stale.closed == 2
+    assert "case-a.tar" in server.deps[100]["files"]
+
+
+def test_lost_state_entry_is_computed_again_when_close_fails(built, server, stale):
+    make_draft(built, server)
+    write(built.state, json.dumps({"env": "sandbox", "id": 100}))
+    stale.names = {"case-a.tar"}
+    server.calls.clear()
+    make_draft(built, server)
+    assert puts(server) == [] and stale.closed == 1
+
+
 @pytest.mark.parametrize("fail, calls", [([400], 1), ([503] * 4, 4)])
 def test_errors_are_reported(built, server, fail, calls):
     server.fail = fail

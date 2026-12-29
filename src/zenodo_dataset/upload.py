@@ -23,7 +23,7 @@ from urllib.parse import quote, urlsplit
 from . import DatasetError, __version__
 from .build import CHUNK, Log, check_sources, document_names, package_files
 from .config import MAX_FILES, PROVENANCE, README, SUMS, DatasetConfig, load_metadata
-from .inspect import HashingReader
+from .inspect import HashingReader, open_to_check
 
 API_BASE = {"sandbox": "https://sandbox.zenodo.org/api", "production": "https://zenodo.org/api"}
 TOKEN_FILE = {"sandbox": "~/.config/zenodo/sandbox-token", "production": "~/.config/zenodo/token"}
@@ -130,7 +130,7 @@ class ZenodoClient:
     def upload(self, bucket: str, path: Path, log: Log = print) -> tuple[dict[str, Any], HashingReader]:
         """Send a file; return the answer and the reader that hashed what was sent."""
         def put() -> tuple[dict[str, Any], HashingReader]:
-            with path.open("rb") as fh:
+            with open_to_check(path) as fh:
                 body = HashingReader(fh, path.stat().st_size)
                 answer = self._once("PUT", f"{bucket}/{quote(path.name)}", data=body, timeout=UPLOAD_TIMEOUT_S,
                                     headers={"Content-Type": "application/octet-stream"})
@@ -217,7 +217,7 @@ class Package:
         known = state.get("files", {}).get(name, {})
         if known.get("sha256") == self.sha256[name] and known.get("size") == self.sizes[name]:
             return known["md5"]
-        with (self.dir / name).open("rb") as fh:
+        with open_to_check(self.dir / name) as fh:
             reader = HashingReader(fh, self.sizes[name])
             while reader.read(CHUNK):
                 pass

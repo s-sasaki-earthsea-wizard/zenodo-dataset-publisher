@@ -31,7 +31,7 @@ from typing import Any, BinaryIO
 
 from . import DatasetError, __version__
 from .config import PROVENANCE, README, SUMS, ArchiveSpec, DatasetConfig, load_metadata, matches
-from .inspect import HashingReader, InspectingReader, Inspector, Scanner
+from .inspect import HashingReader, InspectingReader, Inspector, Scanner, open_to_check
 
 LARGE = 16 * 2**20  # files above this are streamed instead of read ahead
 CHUNK = 2**20
@@ -453,7 +453,7 @@ def _verify_archive(path: Path, want: str) -> int:
     members: dict[str, str] = {}
     listing = None
     top = ""
-    with path.open("rb") as fh:
+    with open_to_check(path) as fh:
         reader = HashingReader(fh, path.stat().st_size)
         try:
             with tarfile.open(fileobj=reader, mode="r|*") as tar:
